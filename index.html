@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>エネルギー地形ラボ — ポテンシャルの中を動く粒子</title>
+<style>
+  :root{
+    --bg:#f5f2ec; --panel:#fbf9f4; --ink:#2b2b29; --sub:#6b6b66;
+    --line:#d9d2c4; --accent:#3c7876;
+    --ke:#3c9a6b;   /* 運動エネルギー */
+    --pe:#2f6db0;   /* 位置エネルギー */
+    --tot:#c98a2b;  /* 力学的エネルギー（和） */
+    --ball:#e0892f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:'Segoe UI','Hiragino Kaku Gothic ProN',system-ui,sans-serif;}
+  .wrap{max-width:960px;margin:0 auto;padding:18px 16px 40px;}
+  h1{font-size:1.18rem;font-weight:650;margin:.2em 0 .1em;letter-spacing:.01em;}
+  .lead{color:var(--sub);font-size:.86rem;margin:0 0 14px;line-height:1.6;}
+  .stage{display:grid;grid-template-columns:1fr 200px;gap:14px;align-items:start;}
+  @media(max-width:680px){.stage{grid-template-columns:1fr;}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;}
+  .plot{padding:8px;}
+  canvas{display:block;width:100%;height:auto;border-radius:8px;}
+  .bars{padding:14px 14px 12px;}
+  .bars h2{font-size:.8rem;margin:0 0 10px;color:var(--sub);font-weight:600;}
+  .barrow{display:flex;align-items:flex-end;gap:14px;height:170px;}
+  .bar{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end;}
+  .bar .track{width:38px;height:100%;display:flex;align-items:flex-end;background:#efe9dd;border-radius:5px;overflow:hidden;border:1px solid var(--line);}
+  .bar .fill{width:100%;transition:height .04s linear;}
+  .bar .lab{font-size:.72rem;margin-top:6px;color:var(--sub);text-align:center;line-height:1.3;}
+  .bar .val{font-size:.74rem;font-variant-numeric:tabular-nums;color:var(--ink);margin-top:2px;}
+  .controls{margin-top:14px;padding:14px 16px;}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;}
+  .row label{font-size:.82rem;color:var(--sub);min-width:118px;}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;}
+  .seg button{border:0;background:transparent;padding:7px 12px;font-size:.82rem;color:var(--ink);cursor:pointer;}
+  .seg button.on{background:var(--accent);color:#fff;}
+  input[type=range]{flex:1;min-width:140px;accent-color:var(--accent);}
+  .num{font-variant-numeric:tabular-nums;font-size:.8rem;color:var(--ink);min-width:46px;text-align:right;}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 14px;font-size:.82rem;cursor:pointer;color:var(--ink);}
+  .btn:hover{border-color:var(--accent);}
+  .hint{font-size:.78rem;color:var(--sub);line-height:1.6;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px;}
+  .tag{display:inline-block;font-size:.72rem;color:#fff;background:var(--accent);border-radius:5px;padding:1px 7px;margin-right:5px;}
+  b.ke{color:var(--ke)} b.pe{color:var(--pe)} b.tot{color:var(--tot)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>エネルギー地形ラボ</h1>
+  <p class="lead">ポテンシャル <b>U(x)</b> の谷を粒子が動く。粒子の高さが位置エネルギー、全エネルギーの線との隙間が運動エネルギー（＝速さ）になる。摩擦を 0 にすると和は変わらない ── これが力学的エネルギーの保存だよ。</p>
+
+  <div class="stage">
+    <div class="card plot">
+      <canvas id="cv" width="720" height="430"></canvas>
+    </div>
+    <div class="card bars">
+      <h2>エネルギーの内訳</h2>
+      <div class="barrow">
+        <div class="bar"><div class="track"><div class="fill" id="bK" style="background:var(--ke)"></div></div><div class="lab">運動<br>K=½mv²</div><div class="val" id="vK">0</div></div>
+        <div class="bar"><div class="track"><div class="fill" id="bU" style="background:var(--pe)"></div></div><div class="lab">位置<br>U(x)</div><div class="val" id="vU">0</div></div>
+        <div class="bar"><div class="track"><div class="fill" id="bE" style="background:var(--tot)"></div></div><div class="lab">力学的<br>E=K+U</div><div class="val" id="vE">0</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="padding:10px 12px 8px;margin-top:14px;">
+    <h2 style="font-size:.8rem;margin:0 0 6px;color:var(--sub);font-weight:600;">エネルギーの時間変化（<b class="pe">位置</b>の上に<b class="ke">運動</b>を積む）</h2>
+    <canvas id="tg" width="900" height="150"></canvas>
+  </div>
+
+  <div class="card controls">
+    <div class="row">
+      <label>ポテンシャル</label>
+      <span class="seg" id="potSeg">
+        <button data-p="spring" class="on">ばね ½kx²</button>
+        <button data-p="pend">振り子</button>
+        <button data-p="well">二重井戸</button>
+      </span>
+    </div>
+    <div class="row">
+      <label>全エネルギー E</label>
+      <input type="range" id="eRange" min="0.02" max="1" step="0.01" value="0.5">
+      <span class="num" id="eNum">—</span>
+    </div>
+    <div class="row">
+      <label>摩擦（非保存力）</label>
+      <input type="range" id="cRange" min="0" max="0.5" step="0.01" value="0">
+      <span class="num" id="cNum">なし</span>
+    </div>
+    <div class="row">
+      <button class="btn" id="playBtn">⏸ 一時停止</button>
+      <button class="btn" id="resetBtn">↺ リセット</button>
+      <span style="font-size:.78rem;color:var(--sub)">折り返し点（<b style="color:var(--tot)">E</b>＝<b style="color:var(--pe)">U</b> の点）で <b class="ke">K</b>=0 になり、向きが反転する。</span>
+    </div>
+    <div class="hint">
+      <span class="tag">読み方</span>
+      力 <b>F = −dU/dx</b> は地形の傾き。谷へ向かって押される。摩擦を上げると和（<b class="tot">力学的エネルギー</b>）が少しずつ減って、最後は谷底（U最小）で静止する ── 失われた分は熱になったと考えればいい。<br>
+      <span class="tag">振り子</span> E がてっぺん（U最大）を超えると折り返さず「回転」する。<span class="tag">二重井戸</span> E が低いと片方の谷に閉じ込められ、上げると両方を行き来する。
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+  const tg=document.getElementById('tg'), tx=tg.getContext('2d');
+  const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));
+  function fit(){
+    const w=cv.clientWidth||720, h=Math.round(w*430/720);
+    cv.width=w*dpr; cv.height=h*dpr; cv.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0); W=w; H=h;
+    const tw=tg.clientWidth||w, th=150;
+    tg.width=tw*dpr; tg.height=th*dpr; tg.style.height=th+'px';
+    tx.setTransform(dpr,0,0,dpr,0,0); TW=tw; TH=th; TMAX=240;
+  }
+  let W=720,H=430, TW=900,TH=150,TMAX=900;
+  let hist=[];
+
+  // --- potentials: U(x), dU/dx, domain, Umax for axis ---
+  const POT={
+    spring:{ x0:-3.2,x1:3.2, U:x=>0.5*x*x, dU:x=>x, name:'ばね' },
+    pend:  { x0:-Math.PI,x1:Math.PI, U:x=>1-Math.cos(x), dU:x=>Math.sin(x), name:'振り子' },
+    well:  { x0:-1.85,x1:1.85, U:x=>0.25*x*x*x*x-0.5*x*x+0.25, dU:x=>x*x*x-x, name:'二重井戸' }
+  };
+  let key='spring', P=POT[key];
+  let Umax=1, Emax=1;
+
+  // state
+  let x=0, v=0, c=0, playing=true, E=0.5, E0=0.5;
+
+  function computeAxis(){
+    let mx=0; for(let i=0;i<=200;i++){const xx=P.x0+(P.x1-P.x0)*i/200; mx=Math.max(mx,P.U(xx));}
+    Umax=mx; Emax=mx; // allow E up to top of barrier
+  }
+
+  // find left/right turning points around current x for energy e
+  function turningPoints(e){
+    const N=400, pts=[]; let prev=P.U(P.x0)-e;
+    for(let i=1;i<=N;i++){
+      const xx=P.x0+(P.x1-P.x0)*i/N, f=P.U(xx)-e;
+      if(prev<=0 && f>0 || prev>=0 && f<0){
+        // linear interp crossing
+        const x_prev=P.x0+(P.x1-P.x0)*(i-1)/N;
+        const t=prev/(prev-f); pts.push(x_prev+(xx-x_prev)*t);
+      }
+      prev=f;
+    }
+    return pts;
+  }
+
+  function setEnergy(e){
+    E=e; E0=e; hist=[]; document.getElementById('eNum').textContent=e.toFixed(2);
+    // place ball at a turning point with v=0 so total energy = e (if accessible)
+    const tp=turningPoints(e);
+    if(tp.length){ x=tp[0]+1e-3; } else { x=(P.x0+P.x1)/2; }
+    v=0;
+  }
+
+  function resetPot(k){
+    key=k; P=POT[k]; computeAxis();
+    const er=document.getElementById('eRange');
+    er.min=(Umax*0.04).toFixed(3); er.max=(Umax*1.15).toFixed(3); er.step=(Umax/100).toFixed(4);
+    let e=Umax*0.55; er.value=e; setEnergy(e);
+    [...document.querySelectorAll('#potSeg button')].forEach(b=>b.classList.toggle('on',b.dataset.p===k));
+  }
+
+  // physics step (semi-implicit / symplectic Euler; friction as damping)
+  function step(dt){
+    const a=-P.dU(x);
+    v+=a*dt;
+    if(c>0) v-=c*v*dt;
+    x+=v*dt;
+    if(key==='pend'){ // angle wraps → rotation when E exceeds the top
+      if(x>Math.PI) x-=2*Math.PI; if(x<-Math.PI) x+=2*Math.PI;
+    } else { // bounded wells: reflect softly at domain edge
+      if(x<P.x0){x=P.x0; v=Math.abs(v);} if(x>P.x1){x=P.x1; v=-Math.abs(v);}
+    }
+  }
+
+  // mapping
+  function mapX(xx){ const pad=46; return pad+(xx-P.x0)/(P.x1-P.x0)*(W-pad-18); }
+  function mapY(u){ const top=24, bot=H-34; const um=Umax*1.18; return bot-(u/um)*(bot-top); }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    const bot=H-34;
+    // axes
+    ctx.strokeStyle='#cfc7b6'; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(46,24); ctx.lineTo(46,bot); ctx.lineTo(W-12,bot); ctx.stroke();
+    ctx.fillStyle='#9a9384'; ctx.font='12px system-ui';
+    ctx.fillText('U',30,32); ctx.fillText('x',W-20,bot+16);
+
+    const Ke=Math.max(0,E); // current total
+    // accessible shading between turning points at energy E
+    const tp=turningPoints(E);
+    // potential curve
+    ctx.lineWidth=2.4; ctx.strokeStyle='#8a8270';
+    ctx.beginPath();
+    for(let i=0;i<=240;i++){ const xx=P.x0+(P.x1-P.x0)*i/240; const px=mapX(xx),py=mapY(P.U(xx)); i?ctx.lineTo(px,py):ctx.moveTo(px,py);}
+    ctx.stroke();
+
+    // energy line
+    const ey=mapY(E);
+    ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--tot').trim();
+    ctx.lineWidth=2; ctx.setLineDash([6,4]);
+    ctx.beginPath(); ctx.moveTo(46,ey); ctx.lineTo(W-12,ey); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=ctx.strokeStyle; ctx.font='12px system-ui';
+    ctx.fillText('E',W-26,ey-6);
+
+    // turning points
+    ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--pe').trim();
+    tp.forEach(t=>{ const px=mapX(t); ctx.beginPath(); ctx.arc(px,mapY(P.U(t)),3.2,0,7); ctx.fill();
+      ctx.strokeStyle='rgba(47,109,176,.32)'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+      ctx.beginPath(); ctx.moveTo(px,mapY(P.U(t))); ctx.lineTo(px,bot); ctx.stroke(); ctx.setLineDash([]);
+    });
+
+    // stacked energy bar at ball x: U (blue, baseline→U) + K (green, U→E) reaching the E line
+    const px=mapX(x), uy=mapY(P.U(x)), y0=mapY(0), bw=10;
+    ctx.fillStyle='rgba(47,109,176,.45)';
+    ctx.fillRect(px-bw/2, uy, bw, y0-uy);          // 位置エネルギー
+    if(ey<uy){ ctx.fillStyle='rgba(60,154,107,.6)';
+      ctx.fillRect(px-bw/2, ey, bw, uy-ey); }      // 運動エネルギー（Eの線まで）
+    // ball on the curve
+    ctx.fillStyle=getComputedStyle(document.documentElement).getPropertyValue('--ball').trim();
+    ctx.beginPath(); ctx.arc(px,uy,8,0,7); ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=1.5; ctx.stroke();
+  }
+
+  // bars
+  const bK=document.getElementById('bK'),bU=document.getElementById('bU'),bE=document.getElementById('bE');
+  const vK=document.getElementById('vK'),vU=document.getElementById('vU'),vE=document.getElementById('vE');
+  function drawBars(){
+    const K=0.5*v*v, U=P.U(x), tot=K+U;
+    const scale=Emax*1.15||1;
+    bK.style.height=Math.max(0,Math.min(100,100*K/scale))+'%';
+    bU.style.height=Math.max(0,Math.min(100,100*U/scale))+'%';
+    bE.style.height=Math.max(0,Math.min(100,100*tot/scale))+'%';
+    vK.textContent=K.toFixed(2); vU.textContent=U.toFixed(2); vE.textContent=tot.toFixed(2);
+    // keep E (shown line) synced to live total so friction is visible
+    E=tot;
+  }
+
+  // stacked energy vs time: U(blue) at bottom, K(green) on top; flat top = E conserved
+  function drawTime(){
+    tx.clearRect(0,0,TW,TH);
+    const scale=(Emax*1.15)||1, pad=5, h=TH-pad*2, n=hist.length;
+    const cw=TW/TMAX;
+    for(let i=0;i<n;i++){
+      const s=hist[i], xx=i*cw;
+      const uH=Math.max(0,Math.min(h, s.U/scale*h));
+      const kH=Math.max(0,Math.min(h-uH, s.K/scale*h));
+      tx.fillStyle='rgba(47,109,176,.55)'; tx.fillRect(xx, TH-pad-uH, cw+1, uH);
+      tx.fillStyle='rgba(60,154,107,.62)'; tx.fillRect(xx, TH-pad-uH-kH, cw+1, kH);
+    }
+    // reference line at the starting energy E0 (top sags below it under friction)
+    const y0=TH-pad-(E0/scale*h);
+    tx.strokeStyle='rgba(201,138,43,.95)'; tx.setLineDash([5,4]); tx.lineWidth=1.5;
+    tx.beginPath(); tx.moveTo(0,y0); tx.lineTo(TW,y0); tx.stroke(); tx.setLineDash([]);
+    tx.fillStyle='#9a9384'; tx.font='11px system-ui';
+    tx.fillText('E（K+U）',6,Math.max(12,y0-5)); tx.fillText('時間 →',TW-50,TH-6);
+  }
+
+  let last=0;
+  function loop(ts){
+    const dtms=Math.min(40, ts-last||16); last=ts;
+    if(playing){ const sub=4, dt=(dtms/1000)*2/sub; for(let i=0;i<sub;i++) step(dt);
+      hist.push({U:P.U(x),K:0.5*v*v}); if(hist.length>TMAX) hist.shift();
+    }
+    drawBars(); draw(); drawTime();
+    requestAnimationFrame(loop);
+  }
+
+  // UI
+  document.getElementById('potSeg').addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b)return; resetPot(b.dataset.p);
+  });
+  document.getElementById('eRange').addEventListener('input',e=>{ setEnergy(parseFloat(e.target.value)); });
+  document.getElementById('cRange').addEventListener('input',e=>{
+    c=parseFloat(e.target.value);
+    document.getElementById('cNum').textContent = c<=0? 'なし' : c.toFixed(2);
+  });
+  document.getElementById('playBtn').addEventListener('click',e=>{
+    playing=!playing; e.target.textContent=playing?'⏸ 一時停止':'▶ 再生';
+  });
+  document.getElementById('resetBtn').addEventListener('click',()=>{
+    const er=document.getElementById('eRange'); setEnergy(parseFloat(er.value));
+  });
+  window.addEventListener('resize',fit);
+
+  fit(); resetPot('spring'); requestAnimationFrame(loop);
+})();
+</script>
+<script src="https://feedback.tnks1407.com/pf-tool.js" data-pf-slug="energy" data-pf-label="エネルギー地形"></script>
+</body>
+</html>
